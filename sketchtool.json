@@ -1,0 +1,25 @@
+{
+  "id": "sketchphoto",
+  "name": "SketchPhoto",
+  "series": "Sketch",
+  "tagline": "쉽게 보정하는 내 사진",
+  "description": "밝기·대비·색온도 조정과 필터 프리셋으로 사진을 보정하는 무료 사진 편집기. 워터마크·광고·로그인이 없고 여러 장 일괄 보정·저장까지 모두 무료이며, 모든 처리는 기기 안에서 이뤄집니다.",
+  "free": true,
+  "repository": "https://github.com/BraveKoon/SketchPhoto",
+  "icon": "desktop/build/icon.png",
+  "theme": { "background": "#F4F1EA", "surface": "#FFFFFF", "accent": "#D97757" },
+  "downloads": {
+    "windows": {
+      "label": "Windows 설치 파일 (.exe)",
+      "file": "SketchPhoto-Setup.exe",
+      "url": "https://github.com/BraveKoon/SketchPhoto/releases/latest/download/SketchPhoto-Setup.exe"
+    },
+    "macos": {
+      "label": "macOS 설치 파일 (.pkg, Apple Silicon + Intel)",
+      "file": "SketchPhoto.pkg",
+      "url": "https://github.com/BraveKoon/SketchPhoto/releases/latest/download/SketchPhoto.pkg"
+    },
+    "releases": "https://github.com/BraveKoon/SketchPhoto/releases/latest"
+  },
+  "ios": { "bundleId": "com.bravekoon.sketchphoto", "distribution": "testflight" }
+}

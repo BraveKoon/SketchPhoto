@@ -1,0 +1,197 @@
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Button, Chip, Slider } from '../components/ui';
+import { usePreview } from '../usePreview';
+import { ADJUSTMENTS, ADJUSTMENT_GROUPS, type AdjustmentGroupId, type AdjustmentId } from '../shared/adjust';
+import { ASPECTS, type AspectId } from '../shared/geometry';
+import { PRESETS, matchingPreset } from '../shared/presets';
+import { colors, radius } from '../theme';
+import type { Photo } from '../types';
+
+type Tab = 'filters' | 'adjust' | 'crop' | 'more';
+const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
+  { id: 'filters', label: '필터' }, { id: 'adjust', label: '조정' }, { id: 'crop', label: '자르기' }, { id: 'more', label: '더보기' },
+];
+
+export interface EditActions {
+  onPreset: (id: string) => void;
+  onAdjust: (id: AdjustmentId, value: number) => void;
+  onAdjustStart: () => void;
+  onAdjustEnd: () => void;
+  onReset: (id: AdjustmentId) => void;
+  onAspect: (a: AspectId) => void;
+  onRotate: (delta: 90 | -90) => void;
+  onFlip: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  onApplyAll: () => void;
+  onRestore: () => void;
+  onRemove: () => void;
+  onExport: () => void;
+  onBack: () => void;
+  onAdd: () => void;
+  onIndex: (i: number) => void;
+}
+
+export function EditScreen({ photos, index, canPaste, actions }: {
+  photos: Photo[]; index: number; canPaste: boolean; actions: EditActions;
+}) {
+  const photo = photos[index];
+  const [tab, setTab] = useState<Tab>('filters');
+  const [group, setGroup] = useState<AdjustmentGroupId>('light');
+  const [comparing, setComparing] = useState(false);
+  const { uri, baseUri, thumbs, loading } = usePreview(photo);
+  if (!photo) return null;
+  const shown = comparing ? baseUri ?? uri : uri;
+  const current = matchingPreset(photo.adj);
+  const confirmRemove = () => Alert.alert('이 사진을 목록에서 뺄까요?', '앨범의 원본 사진은 그대로 남아요.', [
+    { text: '취소', style: 'cancel' },
+    { text: '빼기', style: 'destructive', onPress: actions.onRemove },
+  ]);
+
+  return (
+    <SafeAreaView style={styles.root}>
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="처음으로" onPress={actions.onBack} hitSlop={10}><Text style={styles.back}>‹ 처음</Text></Pressable>
+        <View style={styles.headRight}>
+          <Pressable accessibilityRole="button" accessibilityLabel="되돌리기" disabled={!photo.undo.length} onPress={actions.onUndo} hitSlop={8}>
+            <Text style={[styles.icon, !photo.undo.length && styles.dim]}>↶</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="다시 실행" disabled={!photo.redo.length} onPress={actions.onRedo} hitSlop={8}>
+            <Text style={[styles.icon, !photo.redo.length && styles.dim]}>↷</Text></Pressable>
+          <Button small label="내보내기" onPress={actions.onExport} />
+        </View>
+      </View>
+
+      <View style={styles.preview}>
+        {shown ? <Image source={{ uri: shown }} resizeMode="contain" style={StyleSheet.absoluteFill} fadeDuration={0} /> : null}
+        {loading && <View style={styles.spin}><ActivityIndicator color={colors.accent} /></View>}
+        {comparing && <View style={styles.badge}><Text style={styles.badgeText}>원본</Text></View>}
+        <Pressable
+          accessibilityRole="button" accessibilityLabel="누르고 있으면 원본 보기"
+          onPressIn={() => setComparing(true)} onPressOut={() => setComparing(false)}
+          style={styles.compare}
+        ><Text style={styles.compareText}>👁 누르면 원본</Text></Pressable>
+      </View>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.film} contentContainerStyle={styles.filmBody}>
+        {photos.map((p, i) => (
+          <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={`${i + 1}번째 사진`} onPress={() => actions.onIndex(i)}
+            style={[styles.thumb, i === index && styles.thumbOn]}>
+            <Image source={{ uri: p.uri }} style={styles.thumbImg} resizeMode="cover" />
+          </Pressable>
+        ))}
+        <Pressable accessibilityRole="button" accessibilityLabel="사진 더 추가" onPress={actions.onAdd} style={[styles.thumb, styles.add]}>
+          <Text style={styles.addText}>＋</Text>
+        </Pressable>
+      </ScrollView>
+
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {TABS.map((t) => (
+          <Pressable key={t.id} accessibilityRole="tab" accessibilityState={{ selected: tab === t.id }} onPress={() => setTab(t.id)} style={[styles.tab, tab === t.id && styles.tabOn]}>
+            <Text style={[styles.tabText, tab === t.id && { color: colors.accentPress }]}>{t.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+
+      <View style={styles.panel}>
+        {tab === 'filters' && (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presets}>
+            {PRESETS.map((p) => {
+              const on = current === p.id;
+              return (
+                <Pressable key={p.id} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={p.label} accessibilityHint={p.hint}
+                  onPress={() => actions.onPreset(p.id)} style={[styles.preset, on && styles.presetOn]}>
+                  {thumbs[p.id] ? <Image source={{ uri: thumbs[p.id] }} style={styles.presetImg} resizeMode="cover" /> : <View style={[styles.presetImg, { backgroundColor: colors.sunken }]} />}
+                  <Text style={[styles.presetText, on && { color: colors.accentPress }]} numberOfLines={1}>{p.label}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {tab === 'adjust' && (
+          <>
+            <View style={styles.groups}>
+              {ADJUSTMENT_GROUPS.map((g) => <Chip key={g.id} label={g.label} selected={group === g.id} onPress={() => setGroup(g.id)} />)}
+            </View>
+            <ScrollView contentContainerStyle={{ paddingBottom: 8 }}>
+              {ADJUSTMENTS.filter((a) => a.group === group).map((a) => (
+                <Slider key={a.id} label={a.label} min={a.min} max={a.max} value={photo.adj[a.id]}
+                  onChange={(v) => actions.onAdjust(a.id, v)} onStart={actions.onAdjustStart} onEnd={actions.onAdjustEnd}
+                  onReset={() => actions.onReset(a.id)} />
+              ))}
+            </ScrollView>
+          </>
+        )}
+
+        {tab === 'crop' && (
+          <ScrollView contentContainerStyle={styles.cropBody}>
+            <Text style={styles.label}>비율 (가운데 기준으로 잘라요)</Text>
+            <View style={styles.wrap}>
+              {ASPECTS.map((a) => <Chip key={a.id} label={a.label} selected={photo.geom.aspect === a.id} onPress={() => actions.onAspect(a.id)} />)}
+            </View>
+            <Text style={styles.label}>회전·뒤집기</Text>
+            <View style={styles.row}>
+              <Button small variant="secondary" label="↺ 왼쪽" onPress={() => actions.onRotate(-90)} style={styles.flex} />
+              <Button small variant="secondary" label="↻ 오른쪽" onPress={() => actions.onRotate(90)} style={styles.flex} />
+              <Button small variant="secondary" label="⇋ 좌우" onPress={actions.onFlip} style={styles.flex} />
+            </View>
+          </ScrollView>
+        )}
+
+        {tab === 'more' && (
+          <ScrollView contentContainerStyle={styles.cropBody}>
+            <View style={styles.row}>
+              <Button small variant="secondary" label="보정값 복사" onPress={actions.onCopy} style={styles.flex} />
+              <Button small variant="secondary" label="붙여넣기" disabled={!canPaste} onPress={actions.onPaste} style={styles.flex} />
+            </View>
+            <Button small variant="secondary" label="이 보정을 모든 사진에 적용" disabled={photos.length < 2} onPress={actions.onApplyAll} />
+            <Button small variant="secondary" label="처음 상태로 되돌리기" onPress={actions.onRestore} />
+            <Button small variant="danger" label="🗑 이 사진 빼기" onPress={confirmRemove} />
+          </ScrollView>
+        )}
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 4 },
+  back: { fontSize: 17, fontWeight: '700', color: colors.accentPress },
+  headRight: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  icon: { fontSize: 26, color: colors.text, fontWeight: '700' },
+  dim: { opacity: 0.25 },
+  preview: { flex: 1, marginHorizontal: 12, marginTop: 4, borderRadius: radius.md, backgroundColor: colors.sunken, overflow: 'hidden' },
+  spin: { position: 'absolute', top: 10, right: 10, backgroundColor: colors.surface, borderRadius: radius.pill, padding: 6 },
+  badge: { position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(43,38,35,0.8)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 },
+  badgeText: { color: '#fff', fontWeight: '800', fontSize: 13 },
+  compare: { position: 'absolute', left: 10, bottom: 10, backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 9, borderWidth: 1, borderColor: colors.border },
+  compareText: { fontSize: 14, fontWeight: '700', color: colors.text },
+  film: { flexGrow: 0, marginTop: 8 },
+  filmBody: { paddingHorizontal: 12, gap: 8 },
+  thumb: { width: 52, height: 52, borderRadius: 10, overflow: 'hidden', borderWidth: 2.5, borderColor: colors.border, backgroundColor: colors.sunken },
+  thumbOn: { borderColor: colors.accent },
+  thumbImg: { width: '100%', height: '100%' },
+  add: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  addText: { fontSize: 24, color: colors.accentPress, fontWeight: '700' },
+  tabs: { flexDirection: 'row', marginTop: 8, marginHorizontal: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+  tab: { flex: 1, alignItems: 'center', paddingVertical: 11, borderBottomWidth: 3, borderBottomColor: 'transparent', marginBottom: -1 },
+  tabOn: { borderBottomColor: colors.accent },
+  tabText: { fontSize: 16, fontWeight: '800', color: colors.sub },
+  panel: { height: 214, paddingHorizontal: 14, paddingTop: 10 },
+  presets: { gap: 10, paddingRight: 8 },
+  preset: { width: 92, alignItems: 'center', padding: 4, borderRadius: radius.md - 2, borderWidth: 2, borderColor: 'transparent' },
+  presetOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  presetImg: { width: 80, height: 80, borderRadius: radius.sm },
+  presetText: { marginTop: 6, fontSize: 14, fontWeight: '700', color: colors.text },
+  groups: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  cropBody: { gap: 10, paddingBottom: 12 },
+  label: { fontSize: 13, fontWeight: '800', color: colors.sub },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  row: { flexDirection: 'row', gap: 10 },
+  flex: { flex: 1 },
+});
