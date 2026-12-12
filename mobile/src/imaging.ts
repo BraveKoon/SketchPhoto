@@ -12,6 +12,8 @@ export const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Longest edge of the live preview. The exported photo is always rendered from the original. */
 export const PREVIEW_EDGE = 720;
+/** Smaller preview used only while a slider is being dragged (about 2.5x fewer pixels to process). */
+export const LITE_EDGE = 450;
 
 /**
  * Rotates, flips, crops and resizes the original (same order as desktop: rotate → flip → crop → resize)

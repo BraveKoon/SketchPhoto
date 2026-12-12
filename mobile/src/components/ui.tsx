@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { colors, radius } from '../theme';
 
@@ -79,33 +79,67 @@ export function LogoMark({ size = 72 }: { size?: number }) {
 
 /**
  * Horizontal slider (no native module). Drag anywhere on the bar; VoiceOver users can swipe up/down.
- * `onStart` / `onEnd` bracket a drag so the caller can record one undo step per gesture.
+ *
+ * Built so dragging never re-renders the screen: the knob and fill are `Animated.Value`s that are written
+ * directly on every touch (no React render), and the parent is told about the new value at most every
+ * THROTTLE_MS while dragging, plus once with the exact final value on release. `onStart` / `onEnd`
+ * bracket a drag so the caller can record one undo step per gesture.
  * Snaps to 0 near the middle of a bipolar range and gives a light haptic tick when it does.
  */
+const THROTTLE_MS = 90;
+
 export function Slider({ label, value, min, max, onChange, onStart, onEnd, onReset }: {
   label: string; value: number; min: number; max: number;
   onChange: (v: number) => void; onStart: () => void; onEnd: () => void; onReset: () => void;
 }) {
-  const [width, setWidth] = useState(1);
+  const span = max - min;
+  const bipolar = min < 0;
+  const zeroAt = (0 - min) / span;
   const widthRef = useRef(1);
+  const [width, setWidth] = useState(1);
+  const dragging = useRef(false);
   const startRatio = useRef(0);
-  const last = useRef(value);
+  const current = useRef(value);                 // latest value, even between parent updates
+  const [shown, setShown] = useState(value);     // only the tiny number label re-renders per move
+  const knobX = useRef(new Animated.Value(0)).current;
+  const fillLeft = useRef(new Animated.Value(0)).current;
+  const fillWidth = useRef(new Animated.Value(0)).current;
+  const lastSent = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cb = useRef({ onChange, onStart, onEnd, min, max });
   cb.current = { onChange, onStart, onEnd, min, max };
-  const span = max - min;
-  const ratio = (value - min) / span;
-  const zeroAt = (0 - min) / span;
-  const bipolar = min < 0;
+
+  const place = (v: number) => {
+    const r = (v - min) / span, w = widthRef.current;
+    knobX.setValue(r * w - 13);
+    if (bipolar) { fillLeft.setValue(Math.min(r, zeroAt) * w); fillWidth.setValue(Math.abs(r - zeroAt) * w); }
+    else { fillLeft.setValue(0); fillWidth.setValue(r * w); }
+  };
+
+  // Follow the parent's value when we are not the one moving it (undo, presets, reset, other photo).
+  useEffect(() => {
+    if (dragging.current) return;
+    current.current = value; setShown(value); place(value);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, width]);
+
+  const flush = () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    lastSent.current = Date.now();
+    cb.current.onChange(current.current);
+  };
 
   const emit = (r: number) => {
     const { min: lo, max: hi } = cb.current;
     let v = Math.round(lo + Math.min(1, Math.max(0, r)) * (hi - lo));
     if (lo < 0 && Math.abs(v) <= 2) v = 0;
-    if (v !== last.current) {
-      if (v === 0) Haptics.selectionAsync().catch(() => {});
-      last.current = v;
-      cb.current.onChange(v);
-    }
+    if (v === current.current) return;
+    if (v === 0) Haptics.selectionAsync().catch(() => {});
+    current.current = v;
+    place(v); setShown(v);
+    const wait = THROTTLE_MS - (Date.now() - lastSent.current);
+    if (wait <= 0) flush();
+    else if (!timer.current) timer.current = setTimeout(flush, wait);
   };
 
   const pan = useMemo(() => PanResponder.create({
@@ -113,30 +147,30 @@ export function Slider({ label, value, min, max, onChange, onStart, onEnd, onRes
     onMoveShouldSetPanResponder: () => true,
     onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: (e) => {
+      dragging.current = true;
       cb.current.onStart();
       startRatio.current = Math.min(1, Math.max(0, e.nativeEvent.locationX / widthRef.current));
       emit(startRatio.current);
     },
     onPanResponderMove: (_e, g) => emit(startRatio.current + g.dx / widthRef.current),
-    onPanResponderRelease: () => cb.current.onEnd(),
-    onPanResponderTerminate: () => cb.current.onEnd(),
+    onPanResponderRelease: () => { dragging.current = false; flush(); cb.current.onEnd(); },
+    onPanResponderTerminate: () => { dragging.current = false; flush(); cb.current.onEnd(); },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
-  last.current = value;
+
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const step = (d: number) => {
     onStart(); onChange(Math.min(max, Math.max(min, value + d))); onEnd();
   };
-  const fillLeft = bipolar ? Math.min(ratio, zeroAt) : 0;
-  const fillWidth = bipolar ? Math.abs(ratio - zeroAt) : ratio;
-  const shown = value > 0 && bipolar ? `+${value}` : String(value);
+  const text = shown > 0 && bipolar ? `+${shown}` : String(shown);
 
   return (
     <View style={styles.sliderRow}>
       <View style={styles.sliderHead}>
         <Text style={styles.sliderLabel}>{label}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel={`${label} 0으로 되돌리기`} onPress={onReset} hitSlop={10}>
-          <Text style={[styles.sliderVal, value !== 0 && { color: colors.accentPress, fontWeight: '800' }]}>{shown}</Text>
+          <Text style={[styles.sliderVal, shown !== 0 && { color: colors.accentPress, fontWeight: '800' }]}>{text}</Text>
         </Pressable>
       </View>
       <View
@@ -149,10 +183,10 @@ export function Slider({ label, value, min, max, onChange, onStart, onEnd, onRes
         style={styles.track}
       >
         <View pointerEvents="none" style={styles.rail}>
-          <View style={[styles.fill, { left: fillLeft * width, width: fillWidth * width }]} />
+          <Animated.View style={[styles.fill, { left: fillLeft, width: fillWidth }]} />
         </View>
         {bipolar && <View pointerEvents="none" style={[styles.zeroTick, { left: zeroAt * width - 1 }]} />}
-        <View pointerEvents="none" style={[styles.knob, { left: ratio * width - 13 }]} />
+        <Animated.View pointerEvents="none" style={[styles.knob, { left: knobX }]} />
       </View>
     </View>
   );
