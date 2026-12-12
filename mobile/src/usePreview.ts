@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Adjustments } from './shared/adjust';
+import { ADJUSTMENTS, type Adjustments } from './shared/adjust';
 import { PRESETS, presetValues } from './shared/presets';
-import { downscale, decodeJpeg, LITE_EDGE, PREVIEW_EDGE, previewUri, renderGeometry, tick, type Pixels } from './imaging';
+import { downscale, decodeJpeg, PREVIEW_EDGE, previewUri, renderGeometry, tick, type Pixels } from './imaging';
 import type { Photo } from './types';
+
+/** Stable key for a set of adjustments (independent of property order). */
+export const adjKeyOf = (a: Adjustments) => ADJUSTMENTS.map((d) => a[d.id]).join(',');
 
 /**
  * Live preview for the photo being edited. The photo's geometry (rotate / flip / crop) is rendered once at
@@ -15,8 +18,9 @@ export function usePreview(photo: Photo | undefined) {
   const [baseUri, setBaseUri] = useState<string | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  const [uriKey, setUriKey] = useState('');                 // adjustments the shown `uri` was computed from
+  const [baseSize, setBaseSize] = useState<{ width: number; height: number } | null>(null);
   const base = useRef<Pixels | null>(null);
-  const lite = useRef<Pixels | null>(null);       // smaller copy used while a slider is being dragged
   const interactive = useRef(false);
   const adj = useRef<Adjustments | null>(null);
   const busy = useRef(false);
@@ -34,9 +38,10 @@ export function usePreview(photo: Photo | undefined) {
         dirty.current = false;
         await tick();
         if (!base.current || !adj.current || !alive.current) break;
-        const useLite = interactive.current && lite.current;
-        const next = useLite ? previewUri(lite.current as Pixels, adj.current, 0.7) : previewUri(base.current, adj.current);
-        if (alive.current) setUri(next);
+        if (interactive.current) break;                 // the GPU preview covers dragging; the exact one runs after
+        const used = adjKeyOf(adj.current);
+        const next = previewUri(base.current, adj.current);
+        if (alive.current) { setUri(next); setUriKey(used); }
       } while (dirty.current);
     } finally { busy.current = false; }
   }, []);
@@ -51,7 +56,7 @@ export function usePreview(photo: Photo | undefined) {
         const r = await renderGeometry(photo, photo.geom, PREVIEW_EDGE, 0.85);
         if (cancelled) return;
         base.current = decodeJpeg(r.base64);
-        lite.current = downscale(base.current, LITE_EDGE);
+        setBaseSize({ width: base.current.width, height: base.current.height });
         setBaseUri(`data:image/jpeg;base64,${r.base64}`);
         run();
         // filter thumbnails: tiny, so all of them are cheap
@@ -70,14 +75,14 @@ export function usePreview(photo: Photo | undefined) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [geomKey]);
 
-  const adjKey = photo ? JSON.stringify(photo.adj) : '';
+  const adjKey = photo ? adjKeyOf(photo.adj) : '';
   useEffect(() => { if (base.current) run(); }, [adjKey, run]);
 
-  /** While true, previews are computed on a smaller copy; setting it back to false re-renders at full size. */
+  /** While true the exact preview is paused (a slider is being dragged); setting it back to false renders it. */
   const setInteractive = useCallback((on: boolean) => {
     interactive.current = on;
     if (!on) run();
   }, [run]);
 
-  return { uri, baseUri, thumbs, loading, setInteractive };
+  return { uri, uriKey, baseUri, baseSize, thumbs, loading, setInteractive };
 }

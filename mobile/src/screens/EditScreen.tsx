@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { Button, Chip, Slider } from '../components/ui';
-import { usePreview } from '../usePreview';
-import { ADJUSTMENTS, ADJUSTMENT_GROUPS, type AdjustmentGroupId, type AdjustmentId } from '../shared/adjust';
+import { gpuFilter, temperatureOverlay, tintOverlay } from '../gpuPreview';
+import { adjKeyOf, usePreview } from '../usePreview';
+import { ADJUSTMENTS, ADJUSTMENT_GROUPS, defaultAdjustments, type AdjustmentGroupId, type AdjustmentId } from '../shared/adjust';
 import { ASPECTS, type AspectId } from '../shared/geometry';
 import { PRESETS, matchingPreset } from '../shared/presets';
 import { colors, radius } from '../theme';
@@ -43,7 +45,28 @@ export function EditScreen({ photos, index, canPaste, actions }: {
   const [tab, setTab] = useState<Tab>('filters');
   const [group, setGroup] = useState<AdjustmentGroupId>('light');
   const [comparing, setComparing] = useState(false);
-  const { uri, baseUri, thumbs, loading, setInteractive } = usePreview(photo);
+  const { uri, uriKey, baseUri, baseSize, thumbs, loading, setInteractive } = usePreview(photo);
+
+  // While a slider is dragged the UI thread shows a GPU-filtered copy of the photo (`live` holds the values);
+  // once the exact preview for the final values has been computed, the GPU layer is switched off again.
+  const live = useSharedValue(photo ? photo.adj : defaultAdjustments());
+  const gpuOn = useSharedValue(false);
+  const draggingRef = useRef(false);
+  const [dragTick, setDragTick] = useState(0);        // bumps when a drag ends, so the check below re-runs
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const adjKey = photo ? adjKeyOf(photo.adj) : '';
+  useEffect(() => { if (photo && !draggingRef.current) live.value = photo.adj; }, [adjKey, photo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!draggingRef.current && uriKey === adjKey) gpuOn.value = false; }, [uriKey, adjKey, dragTick, gpuOn]);
+  const gpuLayer = useAnimatedStyle(() => ({ opacity: gpuOn.value ? 1 : 0 }));
+  const gpuImage = useAnimatedStyle(() => ({ filter: gpuFilter(live.value) }));
+  const warm = useAnimatedStyle(() => { const o = temperatureOverlay(live.value); return { backgroundColor: o.color, opacity: o.opacity }; });
+  const tint = useAnimatedStyle(() => { const o = tintOverlay(live.value); return { backgroundColor: o.color, opacity: o.opacity }; });
+  const fit = (() => {                       // where the photo sits inside the preview box (resizeMode "contain")
+    if (!baseSize || !box.width || !box.height) return null;
+    const k = Math.min(box.width / baseSize.width, box.height / baseSize.height);
+    const width = baseSize.width * k, height = baseSize.height * k;
+    return { left: (box.width - width) / 2, top: (box.height - height) / 2, width, height };
+  })();
   if (!photo) return null;
   const shown = comparing ? baseUri ?? uri : uri;
   const current = matchingPreset(photo.adj);
@@ -65,8 +88,15 @@ export function EditScreen({ photos, index, canPaste, actions }: {
         </View>
       </View>
 
-      <View style={styles.preview}>
+      <View style={styles.preview} onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
         {shown ? <Image source={{ uri: shown }} resizeMode="contain" style={StyleSheet.absoluteFill} fadeDuration={0} /> : null}
+        {baseUri && fit && !comparing ? (
+          <Animated.View pointerEvents="none" style={[styles.gpu, fit, gpuLayer]}>
+            <Animated.Image source={{ uri: baseUri }} resizeMode="stretch" style={[StyleSheet.absoluteFill, gpuImage]} fadeDuration={0} />
+            <Animated.View style={[StyleSheet.absoluteFill, styles.blend, warm]} />
+            <Animated.View style={[StyleSheet.absoluteFill, styles.blend, tint]} />
+          </Animated.View>
+        ) : null}
         {loading && <View style={styles.spin}><ActivityIndicator color={colors.accent} /></View>}
         {comparing && <View style={styles.badge}><Text style={styles.badgeText}>원본</Text></View>}
         <Pressable
@@ -119,9 +149,10 @@ export function EditScreen({ photos, index, canPaste, actions }: {
             </View>
             <ScrollView contentContainerStyle={{ paddingBottom: 8 }}>
               {ADJUSTMENTS.filter((a) => a.group === group).map((a) => (
-                <Slider key={a.id} label={a.label} min={a.min} max={a.max} value={photo.adj[a.id]}
-                  onChange={(v) => actions.onAdjust(a.id, v)} onStart={() => { setInteractive(true); actions.onAdjustStart(); }}
-                  onEnd={() => { actions.onAdjustEnd(); setInteractive(false); }}
+                <Slider key={a.id} id={a.id} label={a.label} min={a.min} max={a.max} value={photo.adj[a.id]} live={live} gpuOn={gpuOn}
+                  onChange={(v) => actions.onAdjust(a.id, v)}
+                  onStart={() => { draggingRef.current = true; setInteractive(true); actions.onAdjustStart(); }}
+                  onEnd={() => { draggingRef.current = false; actions.onAdjustEnd(); setInteractive(false); setDragTick((n) => n + 1); }}
                   onReset={() => actions.onReset(a.id)} />
               ))}
             </ScrollView>
@@ -167,6 +198,8 @@ const styles = StyleSheet.create({
   icon: { fontSize: 26, color: colors.text, fontWeight: '700' },
   dim: { opacity: 0.25 },
   preview: { flex: 1, marginHorizontal: 12, marginTop: 4, borderRadius: radius.md, backgroundColor: colors.sunken, overflow: 'hidden' },
+  gpu: { position: 'absolute', overflow: 'hidden' },
+  blend: { mixBlendMode: 'overlay' },
   spin: { position: 'absolute', top: 10, right: 10, backgroundColor: colors.surface, borderRadius: radius.pill, padding: 6 },
   badge: { position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(43,38,35,0.8)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 },
   badgeText: { color: '#fff', fontWeight: '800', fontSize: 13 },
