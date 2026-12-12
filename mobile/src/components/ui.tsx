@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
@@ -82,15 +82,19 @@ export function LogoMark({ size = 72 }: { size?: number }) {
 }
 
 /**
- * Horizontal slider whose touch tracking runs on the UI thread (gesture-handler + reanimated).
- * The knob, the fill and the GPU preview (`live` / `gpuOn`) are driven by shared values, so dragging stays
- * at full frame rate even while the JS thread is busy. The JS side is told about the value at most every
- * THROTTLE_MS, plus once with the exact final value on release. `onStart` / `onEnd` bracket a drag so the
- * caller can record one undo step per gesture. Snaps to 0 near the middle of a bipolar range with a haptic tick.
+ * Horizontal slider whose whole drag runs on the UI thread — dragging causes NO React render:
+ *  - touches come from gesture-handler (UI thread) and write shared values only;
+ *  - the knob and the fill move with `transform` (one of the props Reanimated writes straight to the native
+ *    view; `left` / `width` would force a Fabric commit every frame);
+ *  - the preview stand-in (`live` / `gpuOn`, see gpuPreview.ts) reads the same shared values;
+ *  - the parent hears about the value ONCE, when the finger lifts (so undo gets one step and the exact
+ *    preview is computed once). Only the small number label re-renders, at most every LABEL_MS.
+ * The gesture object is created once (re-creating it per render makes gesture-handler re-attach it mid-drag).
+ * Snaps to 0 near the middle of a bipolar range with a haptic tick.
  */
-const THROTTLE_MS = 120;
+const LABEL_MS = 80;
 
-export function Slider({ id, label, value, min, max, live, gpuOn, onChange, onStart, onEnd, onReset }: {
+function SliderImpl({ id, label, value, min, max, live, gpuOn, onChange, onStart, onEnd, onReset }: {
   id: AdjustmentId; label: string; value: number; min: number; max: number;
   live: SharedValue<Adjustments>; gpuOn: SharedValue<boolean>;
   onChange: (v: number) => void; onStart: () => void; onEnd: () => void; onReset: () => void;
@@ -107,7 +111,7 @@ export function Slider({ id, label, value, min, max, live, gpuOn, onChange, onSt
   const ratio = useSharedValue((value - min) / span);
   const startRatio = useSharedValue(0);
   const cur = useSharedValue(value);
-  const lastSent = useSharedValue(0);
+  const lastLabel = useSharedValue(0);
 
   // Follow the parent's value when we are not the one moving it (undo, presets, reset, other photo).
   useEffect(() => {
@@ -115,49 +119,53 @@ export function Slider({ id, label, value, min, max, live, gpuOn, onChange, onSt
     cur.value = value; ratio.value = (value - min) / span; setShown(value);
   }, [value, min, span, cur, ratio]);
 
-  // JS-thread callbacks, invoked from the UI thread.
+  // JS-thread hooks, called from the UI thread (begin / end of a drag, label, haptic tick).
   const beginJS = useCallback(() => { dragging.current = true; cb.current.onStart(); }, []);
-  const changeJS = useCallback((v: number) => { setShown(v); cb.current.onChange(v); }, []);
-  const endJS = useCallback((v: number) => { dragging.current = false; setShown(v); cb.current.onChange(v); cb.current.onEnd(); }, []);
+  const labelJS = useCallback((v: number) => setShown(v), []);
+  const endJS = useCallback((v: number) => {
+    dragging.current = false; setShown(v); cb.current.onChange(v); cb.current.onEnd();
+  }, []);
   const tickJS = useCallback(() => { Haptics.selectionAsync().catch(() => {}); }, []);
 
-  const move = (r: number) => {
-    'worklet';
-    let v = Math.round(min + Math.min(1, Math.max(0, r)) * span);
-    if (min < 0 && Math.abs(v) <= 2) v = 0;
-    if (v === cur.value) return;
-    if (v === 0) scheduleOnRN(tickJS);
-    cur.value = v;
-    ratio.value = (v - min) / span;
-    live.value = { ...live.value, [id]: v };            // GPU preview reads this every frame
-    const now = Date.now();
-    if (now - lastSent.value >= THROTTLE_MS) { lastSent.value = now; scheduleOnRN(changeJS, v); }
-  };
-
-  const pan = Gesture.Pan()
-    .minDistance(0)
-    .shouldCancelWhenOutside(false)
-    .onBegin((e) => {
+  const pan = useMemo(() => {
+    const move = (r: number) => {
       'worklet';
-      gpuOn.value = true;
-      scheduleOnRN(beginJS);
-      startRatio.value = Math.min(1, Math.max(0, e.x / w.value));
-      move(startRatio.value);
-    })
-    .onUpdate((e) => {
-      'worklet';
-      move(startRatio.value + e.translationX / w.value);
-    })
-    .onFinalize(() => {
-      'worklet';
-      scheduleOnRN(endJS, cur.value);
-    });
+      let v = Math.round(min + Math.min(1, Math.max(0, r)) * span);
+      if (min < 0 && Math.abs(v) <= 2) v = 0;
+      if (v === cur.value) return;
+      if (v === 0) scheduleOnRN(tickJS);
+      cur.value = v;
+      ratio.value = (v - min) / span;
+      live.value = { ...live.value, [id]: v };
+      const now = Date.now();
+      if (now - lastLabel.value >= LABEL_MS) { lastLabel.value = now; scheduleOnRN(labelJS, v); }
+    };
+    return Gesture.Pan()
+      .minDistance(0)
+      .shouldCancelWhenOutside(false)
+      .onBegin((e) => {
+        'worklet';
+        gpuOn.value = true;
+        scheduleOnRN(beginJS);
+        startRatio.value = Math.min(1, Math.max(0, e.x / w.value));
+        move(startRatio.value);
+      })
+      .onUpdate((e) => {
+        'worklet';
+        move(startRatio.value + e.translationX / w.value);
+      })
+      .onFinalize(() => {
+        'worklet';
+        scheduleOnRN(endJS, cur.value);
+      });
+  }, [id, min, span, live, gpuOn, w, ratio, startRatio, cur, lastLabel, beginJS, labelJS, endJS, tickJS]);
 
   const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: ratio.value * w.value - 13 }] }));
+  // Fill = a full-width bar scaled/shifted with transform (centre-anchored): width W at left L → scaleX W/w, translateX L + W/2 - w/2.
   const fillStyle = useAnimatedStyle(() => {
     const left = bipolar ? Math.min(ratio.value, zeroAt) : 0;
     const width = bipolar ? Math.abs(ratio.value - zeroAt) : ratio.value;
-    return { left: left * w.value, width: width * w.value };
+    return { transform: [{ translateX: (left + width / 2 - 0.5) * w.value }, { scaleX: Math.max(width, 0.0001) }] };
   });
 
   const step = (d: number) => {
@@ -193,6 +201,11 @@ export function Slider({ id, label, value, min, max, live, gpuOn, onChange, onSt
   );
 }
 
+/** Re-renders only when what it shows changes — parent re-renders (new callback identities) are ignored. */
+export const Slider = React.memo(SliderImpl, (a, b) =>
+  a.id === b.id && a.label === b.label && a.min === b.min && a.max === b.max && a.value === b.value
+  && a.live === b.live && a.gpuOn === b.gpuOn);
+
 const styles = StyleSheet.create({
   btn: { minHeight: 48, paddingHorizontal: 18, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   big: { minHeight: 58, borderRadius: radius.md + 2 },
@@ -212,7 +225,7 @@ const styles = StyleSheet.create({
   sliderVal: { fontSize: 14, color: colors.sub, fontVariant: ['tabular-nums'], minWidth: 40, textAlign: 'right' },
   track: { height: 40, justifyContent: 'center' },
   rail: { height: 6, borderRadius: 3, backgroundColor: colors.sunken, overflow: 'hidden' },
-  fill: { position: 'absolute', top: 0, bottom: 0, backgroundColor: colors.accent },
+  fill: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: colors.accent },
   zeroTick: { position: 'absolute', top: 12, width: 2, height: 16, backgroundColor: colors.border, borderRadius: 1 },
   knob: { position: 'absolute', left: 0, top: 7, width: 26, height: 26, borderRadius: 13, backgroundColor: colors.accent, borderWidth: 3, borderColor: '#fff', shadowColor: '#3C2814', shadowOpacity: 0.3, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
 });
