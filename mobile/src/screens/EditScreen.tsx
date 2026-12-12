@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { PerformanceMonitor, useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { Button, Chip, Slider } from '../components/ui';
@@ -42,6 +42,7 @@ export function EditScreen({ photos, index, canPaste, actions }: {
   photos: Photo[]; index: number; canPaste: boolean; actions: EditActions;
 }) {
   const photo = photos[index];
+  const { height: winH } = useWindowDimensions();
   const [tab, setTab] = useState<Tab>('filters');
   const [group, setGroup] = useState<AdjustmentGroupId>('light');
   const [comparing, setComparing] = useState(false);
@@ -95,7 +96,7 @@ export function EditScreen({ photos, index, canPaste, actions }: {
       </View>
 
       {showFps && <View style={styles.fps} pointerEvents="none"><PerformanceMonitor /></View>}
-      <View style={styles.preview} onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
+      <View style={[styles.preview, { height: Math.round(winH * 0.4) }]} onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
         {shown ? <Image source={{ uri: shown }} resizeMode="contain" style={StyleSheet.absoluteFill} fadeDuration={0} /> : null}
         {baseUri && fit && !comparing ? (
           <Animated.View pointerEvents="none" style={[styles.gpu, fit, gpuLayer]}>
@@ -118,6 +119,7 @@ export function EditScreen({ photos, index, canPaste, actions }: {
         ><Text style={styles.compareText}>👁 누르면 원본</Text></Pressable>
       </View>
 
+      <ScrollView style={styles.page} stickyHeaderIndices={[1]} showsVerticalScrollIndicator={false} contentContainerStyle={styles.pageBody}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.film} contentContainerStyle={styles.filmBody}>
         {photos.map((p, i) => (
           <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={`${i + 1}번째 사진`} onPress={() => actions.onIndex(i)}
@@ -159,7 +161,7 @@ export function EditScreen({ photos, index, canPaste, actions }: {
             <View style={styles.groups}>
               {ADJUSTMENT_GROUPS.map((g) => <Chip key={g.id} label={g.label} selected={group === g.id} onPress={() => setGroup(g.id)} />)}
             </View>
-            <ScrollView contentContainerStyle={{ paddingBottom: 8 }}>
+            <View style={{ paddingBottom: 8 }}>
               {ADJUSTMENTS.filter((a) => a.group === group).map((a) => (
                 <Slider key={a.id} id={a.id} label={a.label} min={a.min} max={a.max} value={photo.adj[a.id]} live={live} gpuOn={gpuOn}
                   onChange={(v) => actions.onAdjust(a.id, v)}
@@ -167,12 +169,12 @@ export function EditScreen({ photos, index, canPaste, actions }: {
                   onEnd={() => { draggingRef.current = false; actions.onAdjustEnd(); setInteractive(false); setDragTick((n) => n + 1); }}
                   onReset={() => actions.onReset(a.id)} />
               ))}
-            </ScrollView>
+            </View>
           </>
         )}
 
         {tab === 'crop' && (
-          <ScrollView contentContainerStyle={styles.cropBody}>
+          <View style={styles.cropBody}>
             <Text style={styles.label}>비율 (가운데 기준으로 잘라요)</Text>
             <View style={styles.wrap}>
               {ASPECTS.map((a) => <Chip key={a.id} label={a.label} selected={photo.geom.aspect === a.id} onPress={() => actions.onAspect(a.id)} />)}
@@ -183,11 +185,11 @@ export function EditScreen({ photos, index, canPaste, actions }: {
               <Button small variant="secondary" label="↻ 오른쪽" onPress={() => actions.onRotate(90)} style={styles.flex} />
               <Button small variant="secondary" label="⇋ 좌우" onPress={actions.onFlip} style={styles.flex} />
             </View>
-          </ScrollView>
+          </View>
         )}
 
         {tab === 'more' && (
-          <ScrollView contentContainerStyle={styles.cropBody}>
+          <View style={styles.cropBody}>
             <View style={styles.row}>
               <Button small variant="secondary" label="보정값 복사" onPress={actions.onCopy} style={styles.flex} />
               <Button small variant="secondary" label="붙여넣기" disabled={!canPaste} onPress={actions.onPaste} style={styles.flex} />
@@ -196,9 +198,10 @@ export function EditScreen({ photos, index, canPaste, actions }: {
             <Button small variant="secondary" label="처음 상태로 되돌리기" onPress={actions.onRestore} />
             <Button small variant="danger" label="🗑 이 사진 빼기" onPress={confirmRemove} />
             <Button small variant="ghost" label={showFps ? '성능(FPS) 표시 끄기' : '성능(FPS) 표시 켜기'} onPress={() => setShowFps((v) => !v)} />
-          </ScrollView>
+          </View>
         )}
       </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -210,7 +213,7 @@ const styles = StyleSheet.create({
   headRight: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   icon: { fontSize: 26, color: colors.text, fontWeight: '700' },
   dim: { opacity: 0.25 },
-  preview: { flex: 1, marginHorizontal: 12, marginTop: 4, borderRadius: radius.md, backgroundColor: colors.sunken, overflow: 'hidden' },
+  preview: { marginHorizontal: 12, marginTop: 4, borderRadius: radius.md, backgroundColor: colors.sunken, overflow: 'hidden' },
   fps: { position: 'absolute', top: 40, left: 12, zIndex: 20 },
   gpu: { position: 'absolute', overflow: 'hidden' },
   blend: { mixBlendMode: 'overlay' },
@@ -226,11 +229,13 @@ const styles = StyleSheet.create({
   thumbImg: { width: '100%', height: '100%' },
   add: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
   addText: { fontSize: 24, color: colors.accentPress, fontWeight: '700' },
-  tabs: { flexDirection: 'row', marginTop: 8, marginHorizontal: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+  tabs: { flexDirection: 'row', paddingTop: 8, paddingHorizontal: 12, backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border },
   tab: { flex: 1, alignItems: 'center', paddingVertical: 11, borderBottomWidth: 3, borderBottomColor: 'transparent', marginBottom: -1 },
   tabOn: { borderBottomColor: colors.accent },
   tabText: { fontSize: 16, fontWeight: '800', color: colors.sub },
-  panel: { height: 214, paddingHorizontal: 14, paddingTop: 10 },
+  panel: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 24 },
+  page: { flex: 1 },
+  pageBody: { paddingBottom: 16 },
   presets: { gap: 10, paddingRight: 8 },
   preset: { width: 92, alignItems: 'center', padding: 4, borderRadius: radius.md - 2, borderWidth: 2, borderColor: 'transparent' },
   presetOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
