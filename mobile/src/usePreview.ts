@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Adjustments } from './shared/adjust';
 import { PRESETS, presetValues } from './shared/presets';
-import { downscale, decodeJpeg, PREVIEW_EDGE, previewUri, renderGeometry, tick, type Pixels } from './imaging';
+import { downscale, decodeJpeg, LITE_EDGE, PREVIEW_EDGE, previewUri, renderGeometry, tick, type Pixels } from './imaging';
 import type { Photo } from './types';
 
 /**
@@ -16,6 +16,8 @@ export function usePreview(photo: Photo | undefined) {
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const base = useRef<Pixels | null>(null);
+  const lite = useRef<Pixels | null>(null);       // smaller copy used while a slider is being dragged
+  const interactive = useRef(false);
   const adj = useRef<Adjustments | null>(null);
   const busy = useRef(false);
   const dirty = useRef(false);
@@ -32,7 +34,8 @@ export function usePreview(photo: Photo | undefined) {
         dirty.current = false;
         await tick();
         if (!base.current || !adj.current || !alive.current) break;
-        const next = previewUri(base.current, adj.current);
+        const useLite = interactive.current && lite.current;
+        const next = useLite ? previewUri(lite.current as Pixels, adj.current, 0.7) : previewUri(base.current, adj.current);
         if (alive.current) setUri(next);
       } while (dirty.current);
     } finally { busy.current = false; }
@@ -48,6 +51,7 @@ export function usePreview(photo: Photo | undefined) {
         const r = await renderGeometry(photo, photo.geom, PREVIEW_EDGE, 0.85);
         if (cancelled) return;
         base.current = decodeJpeg(r.base64);
+        lite.current = downscale(base.current, LITE_EDGE);
         setBaseUri(`data:image/jpeg;base64,${r.base64}`);
         run();
         // filter thumbnails: tiny, so all of them are cheap
@@ -69,5 +73,11 @@ export function usePreview(photo: Photo | undefined) {
   const adjKey = photo ? JSON.stringify(photo.adj) : '';
   useEffect(() => { if (base.current) run(); }, [adjKey, run]);
 
-  return { uri, baseUri, thumbs, loading };
+  /** While true, previews are computed on a smaller copy; setting it back to false re-renders at full size. */
+  const setInteractive = useCallback((on: boolean) => {
+    interactive.current = on;
+    if (!on) run();
+  }, [run]);
+
+  return { uri, baseUri, thumbs, loading, setInteractive };
 }

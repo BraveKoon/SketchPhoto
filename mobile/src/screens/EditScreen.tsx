@@ -43,7 +43,7 @@ export function EditScreen({ photos, index, canPaste, actions }: {
   const [tab, setTab] = useState<Tab>('filters');
   const [group, setGroup] = useState<AdjustmentGroupId>('light');
   const [comparing, setComparing] = useState(false);
-  const { uri, baseUri, thumbs, loading } = usePreview(photo);
+  const { uri, baseUri, thumbs, loading, setInteractive } = usePreview(photo);
   if (!photo) return null;
   const shown = comparing ? baseUri ?? uri : uri;
   const current = matchingPreset(photo.adj);
@@ -120,7 +120,8 @@ export function EditScreen({ photos, index, canPaste, actions }: {
             <ScrollView contentContainerStyle={{ paddingBottom: 8 }}>
               {ADJUSTMENTS.filter((a) => a.group === group).map((a) => (
                 <Slider key={a.id} label={a.label} min={a.min} max={a.max} value={photo.adj[a.id]}
-                  onChange={(v) => actions.onAdjust(a.id, v)} onStart={actions.onAdjustStart} onEnd={actions.onAdjustEnd}
+                  onChange={(v) => actions.onAdjust(a.id, v)} onStart={() => { setInteractive(true); actions.onAdjustStart(); }}
+                  onEnd={() => { actions.onAdjustEnd(); setInteractive(false); }}
                   onReset={() => actions.onReset(a.id)} />
               ))}
             </ScrollView>
