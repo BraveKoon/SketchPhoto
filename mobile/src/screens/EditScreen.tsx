@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { PerformanceMonitor, useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { Button, Chip, Slider } from '../components/ui';
-import { gpuFilter, temperatureOverlay, tintOverlay } from '../gpuPreview';
+import { gpuLayers } from '../gpuPreview';
 import { adjKeyOf, usePreview } from '../usePreview';
 import { ADJUSTMENTS, ADJUSTMENT_GROUPS, defaultAdjustments, type AdjustmentGroupId, type AdjustmentId } from '../shared/adjust';
 import { ASPECTS, type AspectId } from '../shared/geometry';
@@ -57,10 +57,16 @@ export function EditScreen({ photos, index, canPaste, actions }: {
   const adjKey = photo ? adjKeyOf(photo.adj) : '';
   useEffect(() => { if (photo && !draggingRef.current) live.value = photo.adj; }, [adjKey, photo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!draggingRef.current && uriKey === adjKey) gpuOn.value = false; }, [uriKey, adjKey, dragTick, gpuOn]);
+  const layers = useDerivedValue(() => gpuLayers(live.value));
   const gpuLayer = useAnimatedStyle(() => ({ opacity: gpuOn.value ? 1 : 0 }));
-  const gpuImage = useAnimatedStyle(() => ({ filter: gpuFilter(live.value) }));
-  const warm = useAnimatedStyle(() => { const o = temperatureOverlay(live.value); return { backgroundColor: o.color, opacity: o.opacity }; });
-  const tint = useAnimatedStyle(() => { const o = tintOverlay(live.value); return { backgroundColor: o.color, opacity: o.opacity }; });
+  const dupStyle = useAnimatedStyle(() => ({ opacity: layers.value.dupOpacity }));
+  const mulStyle = useAnimatedStyle(() => ({ backgroundColor: layers.value.multiplyColor }));
+  const scrStyle = useAnimatedStyle(() => ({ backgroundColor: layers.value.screenColor }));
+  const flatStyle = useAnimatedStyle(() => ({ opacity: layers.value.flattenOpacity }));
+  const desatStyle = useAnimatedStyle(() => ({ opacity: layers.value.desatOpacity }));
+  const warm = useAnimatedStyle(() => ({ backgroundColor: layers.value.warmColor, opacity: layers.value.warmOpacity }));
+  const tint = useAnimatedStyle(() => ({ backgroundColor: layers.value.tintColor, opacity: layers.value.tintOpacity }));
+  const [showFps, setShowFps] = useState(false);
   const fit = (() => {                       // where the photo sits inside the preview box (resizeMode "contain")
     if (!baseSize || !box.width || !box.height) return null;
     const k = Math.min(box.width / baseSize.width, box.height / baseSize.height);
@@ -88,11 +94,17 @@ export function EditScreen({ photos, index, canPaste, actions }: {
         </View>
       </View>
 
+      {showFps && <View style={styles.fps} pointerEvents="none"><PerformanceMonitor /></View>}
       <View style={styles.preview} onLayout={(e) => setBox({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
         {shown ? <Image source={{ uri: shown }} resizeMode="contain" style={StyleSheet.absoluteFill} fadeDuration={0} /> : null}
         {baseUri && fit && !comparing ? (
           <Animated.View pointerEvents="none" style={[styles.gpu, fit, gpuLayer]}>
-            <Animated.Image source={{ uri: baseUri }} resizeMode="stretch" style={[StyleSheet.absoluteFill, gpuImage]} fadeDuration={0} />
+            <Image source={{ uri: baseUri }} resizeMode="stretch" style={StyleSheet.absoluteFill} fadeDuration={0} />
+            <Animated.Image source={{ uri: baseUri }} resizeMode="stretch" style={[StyleSheet.absoluteFill, { mixBlendMode: 'soft-light' }, dupStyle]} fadeDuration={0} />
+            <Animated.View style={[StyleSheet.absoluteFill, { mixBlendMode: 'multiply' }, mulStyle]} />
+            <Animated.View style={[StyleSheet.absoluteFill, { mixBlendMode: 'screen' }, scrStyle]} />
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgb(128,128,128)' }, flatStyle]} />
+            <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgb(128,128,128)', mixBlendMode: 'saturation' }, desatStyle]} />
             <Animated.View style={[StyleSheet.absoluteFill, styles.blend, warm]} />
             <Animated.View style={[StyleSheet.absoluteFill, styles.blend, tint]} />
           </Animated.View>
@@ -183,6 +195,7 @@ export function EditScreen({ photos, index, canPaste, actions }: {
             <Button small variant="secondary" label="이 보정을 모든 사진에 적용" disabled={photos.length < 2} onPress={actions.onApplyAll} />
             <Button small variant="secondary" label="처음 상태로 되돌리기" onPress={actions.onRestore} />
             <Button small variant="danger" label="🗑 이 사진 빼기" onPress={confirmRemove} />
+            <Button small variant="ghost" label={showFps ? '성능(FPS) 표시 끄기' : '성능(FPS) 표시 켜기'} onPress={() => setShowFps((v) => !v)} />
           </ScrollView>
         )}
       </View>
@@ -198,6 +211,7 @@ const styles = StyleSheet.create({
   icon: { fontSize: 26, color: colors.text, fontWeight: '700' },
   dim: { opacity: 0.25 },
   preview: { flex: 1, marginHorizontal: 12, marginTop: 4, borderRadius: radius.md, backgroundColor: colors.sunken, overflow: 'hidden' },
+  fps: { position: 'absolute', top: 40, left: 12, zIndex: 20 },
   gpu: { position: 'absolute', overflow: 'hidden' },
   blend: { mixBlendMode: 'overlay' },
   spin: { position: 'absolute', top: 10, right: 10, backgroundColor: colors.surface, borderRadius: radius.pill, padding: 6 },
