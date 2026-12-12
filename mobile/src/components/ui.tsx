@@ -1,6 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import * as Haptics from 'expo-haptics';
+import type { AdjustmentId, Adjustments } from '../shared/adjust';
 import { colors, radius } from '../theme';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -78,87 +82,83 @@ export function LogoMark({ size = 72 }: { size?: number }) {
 }
 
 /**
- * Horizontal slider (no native module). Drag anywhere on the bar; VoiceOver users can swipe up/down.
- *
- * Built so dragging never re-renders the screen: the knob and fill are `Animated.Value`s that are written
- * directly on every touch (no React render), and the parent is told about the new value at most every
- * THROTTLE_MS while dragging, plus once with the exact final value on release. `onStart` / `onEnd`
- * bracket a drag so the caller can record one undo step per gesture.
- * Snaps to 0 near the middle of a bipolar range and gives a light haptic tick when it does.
+ * Horizontal slider whose touch tracking runs on the UI thread (gesture-handler + reanimated).
+ * The knob, the fill and the GPU preview (`live` / `gpuOn`) are driven by shared values, so dragging stays
+ * at full frame rate even while the JS thread is busy. The JS side is told about the value at most every
+ * THROTTLE_MS, plus once with the exact final value on release. `onStart` / `onEnd` bracket a drag so the
+ * caller can record one undo step per gesture. Snaps to 0 near the middle of a bipolar range with a haptic tick.
  */
-const THROTTLE_MS = 90;
+const THROTTLE_MS = 120;
 
-export function Slider({ label, value, min, max, onChange, onStart, onEnd, onReset }: {
-  label: string; value: number; min: number; max: number;
+export function Slider({ id, label, value, min, max, live, gpuOn, onChange, onStart, onEnd, onReset }: {
+  id: AdjustmentId; label: string; value: number; min: number; max: number;
+  live: SharedValue<Adjustments>; gpuOn: SharedValue<boolean>;
   onChange: (v: number) => void; onStart: () => void; onEnd: () => void; onReset: () => void;
 }) {
   const span = max - min;
   const bipolar = min < 0;
   const zeroAt = (0 - min) / span;
-  const widthRef = useRef(1);
-  const [width, setWidth] = useState(1);
+  const [shown, setShown] = useState(value);
   const dragging = useRef(false);
-  const startRatio = useRef(0);
-  const current = useRef(value);                 // latest value, even between parent updates
-  const [shown, setShown] = useState(value);     // only the tiny number label re-renders per move
-  const knobX = useRef(new Animated.Value(0)).current;
-  const fillLeft = useRef(new Animated.Value(0)).current;
-  const fillWidth = useRef(new Animated.Value(0)).current;
-  const lastSent = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cb = useRef({ onChange, onStart, onEnd, min, max });
-  cb.current = { onChange, onStart, onEnd, min, max };
+  const cb = useRef({ onChange, onStart, onEnd });
+  cb.current = { onChange, onStart, onEnd };
 
-  const place = (v: number) => {
-    const r = (v - min) / span, w = widthRef.current;
-    knobX.setValue(r * w - 13);
-    if (bipolar) { fillLeft.setValue(Math.min(r, zeroAt) * w); fillWidth.setValue(Math.abs(r - zeroAt) * w); }
-    else { fillLeft.setValue(0); fillWidth.setValue(r * w); }
-  };
+  const w = useSharedValue(1);
+  const ratio = useSharedValue((value - min) / span);
+  const startRatio = useSharedValue(0);
+  const cur = useSharedValue(value);
+  const lastSent = useSharedValue(0);
 
   // Follow the parent's value when we are not the one moving it (undo, presets, reset, other photo).
   useEffect(() => {
     if (dragging.current) return;
-    current.current = value; setShown(value); place(value);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, width]);
+    cur.value = value; ratio.value = (value - min) / span; setShown(value);
+  }, [value, min, span, cur, ratio]);
 
-  const flush = () => {
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-    lastSent.current = Date.now();
-    cb.current.onChange(current.current);
+  // JS-thread callbacks, invoked from the UI thread.
+  const beginJS = useCallback(() => { dragging.current = true; cb.current.onStart(); }, []);
+  const changeJS = useCallback((v: number) => { setShown(v); cb.current.onChange(v); }, []);
+  const endJS = useCallback((v: number) => { dragging.current = false; setShown(v); cb.current.onChange(v); cb.current.onEnd(); }, []);
+  const tickJS = useCallback(() => { Haptics.selectionAsync().catch(() => {}); }, []);
+
+  const move = (r: number) => {
+    'worklet';
+    let v = Math.round(min + Math.min(1, Math.max(0, r)) * span);
+    if (min < 0 && Math.abs(v) <= 2) v = 0;
+    if (v === cur.value) return;
+    if (v === 0) scheduleOnRN(tickJS);
+    cur.value = v;
+    ratio.value = (v - min) / span;
+    live.value = { ...live.value, [id]: v };            // GPU preview reads this every frame
+    const now = Date.now();
+    if (now - lastSent.value >= THROTTLE_MS) { lastSent.value = now; scheduleOnRN(changeJS, v); }
   };
 
-  const emit = (r: number) => {
-    const { min: lo, max: hi } = cb.current;
-    let v = Math.round(lo + Math.min(1, Math.max(0, r)) * (hi - lo));
-    if (lo < 0 && Math.abs(v) <= 2) v = 0;
-    if (v === current.current) return;
-    if (v === 0) Haptics.selectionAsync().catch(() => {});
-    current.current = v;
-    place(v); setShown(v);
-    const wait = THROTTLE_MS - (Date.now() - lastSent.current);
-    if (wait <= 0) flush();
-    else if (!timer.current) timer.current = setTimeout(flush, wait);
-  };
+  const pan = Gesture.Pan()
+    .minDistance(0)
+    .shouldCancelWhenOutside(false)
+    .onBegin((e) => {
+      'worklet';
+      gpuOn.value = true;
+      scheduleOnRN(beginJS);
+      startRatio.value = Math.min(1, Math.max(0, e.x / w.value));
+      move(startRatio.value);
+    })
+    .onUpdate((e) => {
+      'worklet';
+      move(startRatio.value + e.translationX / w.value);
+    })
+    .onFinalize(() => {
+      'worklet';
+      scheduleOnRN(endJS, cur.value);
+    });
 
-  const pan = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onMoveShouldSetPanResponder: () => true,
-    onPanResponderTerminationRequest: () => false,
-    onPanResponderGrant: (e) => {
-      dragging.current = true;
-      cb.current.onStart();
-      startRatio.current = Math.min(1, Math.max(0, e.nativeEvent.locationX / widthRef.current));
-      emit(startRatio.current);
-    },
-    onPanResponderMove: (_e, g) => emit(startRatio.current + g.dx / widthRef.current),
-    onPanResponderRelease: () => { dragging.current = false; flush(); cb.current.onEnd(); },
-    onPanResponderTerminate: () => { dragging.current = false; flush(); cb.current.onEnd(); },
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), []);
-
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: ratio.value * w.value - 13 }] }));
+  const fillStyle = useAnimatedStyle(() => {
+    const left = bipolar ? Math.min(ratio.value, zeroAt) : 0;
+    const width = bipolar ? Math.abs(ratio.value - zeroAt) : ratio.value;
+    return { left: left * w.value, width: width * w.value };
+  });
 
   const step = (d: number) => {
     onStart(); onChange(Math.min(max, Math.max(min, value + d))); onEnd();
@@ -173,21 +173,22 @@ export function Slider({ label, value, min, max, onChange, onStart, onEnd, onRes
           <Text style={[styles.sliderVal, shown !== 0 && { color: colors.accentPress, fontWeight: '800' }]}>{text}</Text>
         </Pressable>
       </View>
-      <View
-        {...pan.panHandlers}
-        onLayout={(e) => { widthRef.current = Math.max(1, e.nativeEvent.layout.width); setWidth(widthRef.current); }}
-        accessible accessibilityRole="adjustable" accessibilityLabel={label}
-        accessibilityValue={{ min, max, now: value }}
-        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-        onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 5 : -5)}
-        style={styles.track}
-      >
-        <View pointerEvents="none" style={styles.rail}>
-          <Animated.View style={[styles.fill, { left: fillLeft, width: fillWidth }]} />
+      <GestureDetector gesture={pan}>
+        <View
+          onLayout={(e) => { w.value = Math.max(1, e.nativeEvent.layout.width); }}
+          accessible accessibilityRole="adjustable" accessibilityLabel={label}
+          accessibilityValue={{ min, max, now: value }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 5 : -5)}
+          style={styles.track}
+        >
+          <View pointerEvents="none" style={styles.rail}>
+            <Animated.View style={[styles.fill, fillStyle]} />
+          </View>
+          {bipolar && <View pointerEvents="none" style={[styles.zeroTick, { left: `${zeroAt * 100}%`, marginLeft: -1 }]} />}
+          <Animated.View pointerEvents="none" style={[styles.knob, knobStyle]} />
         </View>
-        {bipolar && <View pointerEvents="none" style={[styles.zeroTick, { left: zeroAt * width - 1 }]} />}
-        <Animated.View pointerEvents="none" style={[styles.knob, { left: knobX }]} />
-      </View>
+      </GestureDetector>
     </View>
   );
 }
@@ -213,5 +214,5 @@ const styles = StyleSheet.create({
   rail: { height: 6, borderRadius: 3, backgroundColor: colors.sunken, overflow: 'hidden' },
   fill: { position: 'absolute', top: 0, bottom: 0, backgroundColor: colors.accent },
   zeroTick: { position: 'absolute', top: 12, width: 2, height: 16, backgroundColor: colors.border, borderRadius: 1 },
-  knob: { position: 'absolute', top: 7, width: 26, height: 26, borderRadius: 13, backgroundColor: colors.accent, borderWidth: 3, borderColor: '#fff', shadowColor: '#3C2814', shadowOpacity: 0.3, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
+  knob: { position: 'absolute', left: 0, top: 7, width: 26, height: 26, borderRadius: 13, backgroundColor: colors.accent, borderWidth: 3, borderColor: '#fff', shadowColor: '#3C2814', shadowOpacity: 0.3, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
 });

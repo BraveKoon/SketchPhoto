@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { File } from 'expo-file-system';
 import { pickPhotos, saveToCache, saveToPhotos, shareFile } from './src/files';
@@ -120,6 +121,7 @@ export default function App() {
   };
 
   return (
+    <GestureHandlerRootView style={styles.root}>
     <SafeAreaProvider>
       <View style={styles.root}>
         <StatusBar style="dark" />
@@ -145,6 +147,7 @@ export default function App() {
         />
       </View>
     </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
