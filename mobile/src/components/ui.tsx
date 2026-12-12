@@ -92,6 +92,7 @@ export function LogoMark({ size = 72 }: { size?: number }) {
  * The gesture object is created once (re-creating it per render makes gesture-handler re-attach it mid-drag).
  * Snaps to 0 near the middle of a bipolar range with a haptic tick.
  */
+const KNOB_HIT = 28; // px from knob centre that still grabs it
 const LABEL_MS = 80;
 
 function SliderImpl({ id, label, value, min, max, live, gpuOn, onChange, onStart, onEnd, onReset }: {
@@ -110,6 +111,7 @@ function SliderImpl({ id, label, value, min, max, live, gpuOn, onChange, onStart
   const w = useSharedValue(1);
   const ratio = useSharedValue((value - min) / span);
   const startRatio = useSharedValue(0);
+  const started = useSharedValue(false);
   const cur = useSharedValue(value);
   const lastLabel = useSharedValue(0);
 
@@ -140,15 +142,24 @@ function SliderImpl({ id, label, value, min, max, live, gpuOn, onChange, onStart
       const now = Date.now();
       if (now - lastLabel.value >= LABEL_MS) { lastLabel.value = now; scheduleOnRN(labelJS, v); }
     };
+    // Knob-only: a touch counts only if it lands on the knob; taps/drags elsewhere on the track
+    // fail this gesture (so the page can scroll and the value never jumps).
     return Gesture.Pan()
       .minDistance(0)
+      .activeOffsetX([-4, 4])
+      .failOffsetY([-16, 16])
       .shouldCancelWhenOutside(false)
-      .onBegin((e) => {
+      .onTouchesDown((e, state) => {
         'worklet';
+        const t = e.allTouches[0];
+        if (!t || Math.abs(t.x - ratio.value * w.value) > KNOB_HIT) { state.fail(); }
+      })
+      .onStart(() => {
+        'worklet';
+        started.value = true;
+        startRatio.value = ratio.value;
         gpuOn.value = true;
         scheduleOnRN(beginJS);
-        startRatio.value = Math.min(1, Math.max(0, e.x / w.value));
-        move(startRatio.value);
       })
       .onUpdate((e) => {
         'worklet';
@@ -156,9 +167,11 @@ function SliderImpl({ id, label, value, min, max, live, gpuOn, onChange, onStart
       })
       .onFinalize(() => {
         'worklet';
+        if (!started.value) return;
+        started.value = false;
         scheduleOnRN(endJS, cur.value);
       });
-  }, [id, min, span, live, gpuOn, w, ratio, startRatio, cur, lastLabel, beginJS, labelJS, endJS, tickJS]);
+  }, [id, min, span, live, gpuOn, w, ratio, startRatio, started, cur, lastLabel, beginJS, labelJS, endJS, tickJS]);
 
   const knobStyle = useAnimatedStyle(() => ({ transform: [{ translateX: ratio.value * w.value - 13 }] }));
   // Fill = a full-width bar scaled/shifted with transform (centre-anchored): width W at left L → scaleX W/w, translateX L + W/2 - w/2.
