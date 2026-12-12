@@ -1,0 +1,10 @@
+export type SizeId = 'small' | 'medium' | 'large' | 'max';
+export type QualityId = 'good' | 'high' | 'best';
+export type FormatId = 'jpeg' | 'png' | 'webp';
+export const SIZES: ReadonlyArray<{ id: SizeId; label: string; hint: string; edge: number }>;
+export const QUALITIES: ReadonlyArray<{ id: QualityId; label: string; value: number }>;
+export const FORMATS: ReadonlyArray<{ id: FormatId; label: string; ext: string; mime: string }>;
+export function defaultName(date?: Date): string;
+export function safeBaseName(name: string): string;
+export function safeFileName(name: string, ext?: string): string;
+export function batchFileNames(baseName: string, count: number, ext?: string): string[];

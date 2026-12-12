@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SketchPhoto</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><img class="logo" src="logo.png" alt="" /><span class="brand-name">SketchPhoto</span></div>
+    <div class="topbar-actions" id="topActions" hidden>
+      <button class="btn ghost icon" id="btnUndo" title="되돌리기 (Ctrl+Z)" aria-label="되돌리기">↶</button>
+      <button class="btn ghost icon" id="btnRedo" title="다시 실행 (Ctrl+Shift+Z)" aria-label="다시 실행">↷</button>
+      <button class="btn ghost" id="btnAdd">＋ 사진 추가</button>
+      <button class="btn primary" id="btnExport">내보내기</button>
+    </div>
+  </header>
+
+  <main id="empty" class="empty">
+    <div class="drop" id="dropzone">
+      <img class="drop-art" src="logo.png" alt="" />
+      <h1>사진을 불러와 보정해 보세요</h1>
+      <p class="lead">사진을 끌어다 놓거나 버튼을 눌러 고르세요. 여러 장도 한 번에 돼요.</p>
+      <div class="drop-actions">
+        <button class="btn primary big" id="btnPick">사진 선택하기</button>
+      </div>
+      <ul class="perks">
+        <li>밝기·대비·색온도 모두 무료</li><li>필터 프리셋 11종</li><li>여러 장 한 번에 보정·저장</li><li>워터마크·광고·로그인 없음</li><li>내 컴퓨터 안에서만 처리</li>
+      </ul>
+    </div>
+  </main>
+
+  <main id="workspace" class="workspace" hidden>
+    <section class="stage-wrap">
+      <div class="stage" id="stage">
+        <canvas id="canvas" aria-label="보정 중인 사진"></canvas>
+        <div class="stage-badge" id="badge" hidden>원본</div>
+      </div>
+      <div class="stage-bar">
+        <button class="btn secondary" id="btnCompare" title="누르고 있는 동안 원본을 보여줘요 (\ 키)">👁 누르고 있으면 원본</button>
+        <span class="muted" id="photoInfo"></span>
+        <button class="btn ghost" id="btnReset">전체 초기화</button>
+      </div>
+      <div class="film" id="film" aria-label="사진 목록"></div>
+    </section>
+
+    <aside class="panel" aria-label="보정 도구">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="tab on" data-tab="filters" aria-selected="true">필터</button>
+        <button role="tab" class="tab" data-tab="adjust" aria-selected="false">조정</button>
+        <button role="tab" class="tab" data-tab="crop" aria-selected="false">자르기</button>
+      </div>
+
+      <div class="pane" id="pane-filters">
+        <div class="presets" id="presets" role="radiogroup" aria-label="필터"></div>
+      </div>
+
+      <div class="pane" id="pane-adjust" hidden>
+        <canvas id="histo" width="256" height="64" aria-label="히스토그램"></canvas>
+        <div id="sliders"></div>
+      </div>
+
+      <div class="pane" id="pane-crop" hidden>
+        <div class="label">비율</div>
+        <div class="chips" id="aspects" role="radiogroup" aria-label="자르기 비율"></div>
+        <div class="label">회전·뒤집기</div>
+        <div class="tools">
+          <button class="btn tool" id="btnRotL">↺ 왼쪽</button>
+          <button class="btn tool" id="btnRotR">↻ 오른쪽</button>
+          <button class="btn tool" id="btnFlip">⇋ 좌우</button>
+        </div>
+        <p class="hint">비율을 고르면 사진 가운데를 기준으로 잘라요.</p>
+      </div>
+
+      <div class="panel-foot">
+        <div class="tools">
+          <button class="btn tool" id="btnCopy" title="이 사진의 보정값 복사">설정 복사</button>
+          <button class="btn tool" id="btnPaste" title="복사한 보정값 붙여넣기" disabled>붙여넣기</button>
+        </div>
+        <button class="btn tool wide" id="btnAll">이 보정을 모든 사진에 적용</button>
+        <button class="btn tool danger" id="btnRemove">🗑 이 사진 빼기</button>
+      </div>
+    </aside>
+  </main>
+
+  <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif" multiple hidden />
+
+  <dialog id="exportDialog" class="sheet">
+    <h2>내보내기</h2>
+    <label class="field"><span>파일 이름</span><input id="exName" type="text" maxlength="80" autocomplete="off" /></label>
+    <div class="field"><span>저장할 사진</span>
+      <div class="seg" id="exScope" role="radiogroup"></div></div>
+    <div class="field"><span>형식</span>
+      <div class="seg" id="exFormat" role="radiogroup"></div></div>
+    <div class="field" id="exQualityField"><span>화질</span>
+      <div class="seg" id="exQuality" role="radiogroup"></div></div>
+    <div class="field"><span>크기</span>
+      <div class="seg" id="exSize" role="radiogroup"></div></div>
+    <p class="hint">모든 기능이 무료예요. 워터마크가 없고 장수 제한도 없어요.</p>
+    <p class="status" id="exStatus" role="status"></p>
+    <div class="sheet-actions">
+      <button type="button" class="btn ghost" id="exCancel">닫기</button>
+      <button type="button" class="btn primary" id="exGo">저장하기</button>
+    </div>
+  </dialog>
+
+  <dialog id="doneDialog" class="sheet">
+    <div class="done-check" aria-hidden="true">✓</div>
+    <h2>저장했어요</h2>
+    <p class="muted" id="doneInfo"></p>
+    <div class="sheet-actions col">
+      <button class="btn primary" id="doneReveal">폴더에서 보기</button>
+      <button class="btn ghost" id="doneClose">계속 편집</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

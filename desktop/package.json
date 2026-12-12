@@ -1,0 +1,76 @@
+{
+  "name": "sketchphoto-desktop",
+  "productName": "SketchPhoto",
+  "version": "0.1.0",
+  "description": "밝기·대비·색온도·필터로 사진을 쉽게 보정하는 무료 사진 편집기",
+  "author": "BraveKoon",
+  "private": true,
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/*.test.js\"",
+    "dist:win": "electron-builder --win nsis --x64",
+    "dist:mac": "electron-builder --mac pkg --universal"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.bravekoon.sketchphoto",
+    "productName": "SketchPhoto",
+    "copyright": "Copyright © BraveKoon",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "SketchPhoto-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "language": "1042",
+      "shortcutName": "SketchPhoto"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "pkg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.photography",
+      "artifactName": "SketchPhoto.${ext}"
+    },
+    "pkg": {
+      "installLocation": "/Applications",
+      "allowAnywhere": true,
+      "allowCurrentUserHome": false
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BraveKoon/SketchPhoto.git"
+  },
+  "homepage": "https://github.com/BraveKoon/SketchPhoto"
+}

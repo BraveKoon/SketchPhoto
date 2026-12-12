@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "SketchPhoto",
+    "slug": "sketchphoto",
+    "scheme": "sketchphoto",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "platforms": ["ios"],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.bravekoon.sketchphoto",
+      "buildNumber": "1",
+      "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+    },
+    "plugins": [
+      ["expo-image-picker", {
+        "photosPermission": "보정할 사진을 앨범에서 불러오기 위해 사진 접근이 필요합니다.",
+        "cameraPermission": false,
+        "microphonePermission": false
+      }],
+      ["expo-media-library", {
+        "photosPermission": "보정한 사진을 앨범에 저장하기 위해 사진 접근이 필요합니다.",
+        "savePhotosPermission": "보정한 사진을 사진 앨범에 저장하기 위해 권한이 필요합니다.",
+        "isAccessMediaLocationEnabled": false
+      }],
+      ["expo-splash-screen", { "backgroundColor": "#F4F1EA", "image": "./assets/splash-icon.png", "imageWidth": 160 }]
+    ]
+  }
+}
