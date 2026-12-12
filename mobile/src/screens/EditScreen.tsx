@@ -65,8 +65,8 @@ export function EditScreen({ photos, index, canPaste, actions }: {
   const scrStyle = useAnimatedStyle(() => ({ backgroundColor: layers.value.screenColor }));
   const flatStyle = useAnimatedStyle(() => ({ opacity: layers.value.flattenOpacity }));
   const desatStyle = useAnimatedStyle(() => ({ opacity: layers.value.desatOpacity }));
-  const warm = useAnimatedStyle(() => ({ backgroundColor: layers.value.warmColor, opacity: layers.value.warmOpacity }));
-  const tint = useAnimatedStyle(() => ({ backgroundColor: layers.value.tintColor, opacity: layers.value.tintOpacity }));
+  const wbMul = useAnimatedStyle(() => ({ backgroundColor: layers.value.wbMulColor }));
+  const wbDodge = useAnimatedStyle(() => ({ backgroundColor: layers.value.wbDodgeColor }));
   const [showFps, setShowFps] = useState(false);
   const fit = (() => {                       // where the photo sits inside the preview box (resizeMode "contain")
     if (!baseSize || !box.width || !box.height) return null;
@@ -101,13 +101,13 @@ export function EditScreen({ photos, index, canPaste, actions }: {
         {baseUri && fit && !comparing ? (
           <Animated.View pointerEvents="none" style={[styles.gpu, fit, gpuLayer]}>
             <Image source={{ uri: baseUri }} resizeMode="stretch" style={StyleSheet.absoluteFill} fadeDuration={0} />
+            <Animated.View style={[StyleSheet.absoluteFill, { mixBlendMode: 'multiply' }, wbMul]} />
+            <Animated.View style={[StyleSheet.absoluteFill, { mixBlendMode: 'color-dodge' }, wbDodge]} />
             <Animated.Image source={{ uri: baseUri }} resizeMode="stretch" style={[StyleSheet.absoluteFill, { mixBlendMode: 'soft-light' }, dupStyle]} fadeDuration={0} />
             <Animated.View style={[StyleSheet.absoluteFill, { mixBlendMode: 'multiply' }, mulStyle]} />
             <Animated.View style={[StyleSheet.absoluteFill, { mixBlendMode: 'screen' }, scrStyle]} />
             <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgb(128,128,128)' }, flatStyle]} />
             <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgb(128,128,128)', mixBlendMode: 'saturation' }, desatStyle]} />
-            <Animated.View style={[StyleSheet.absoluteFill, styles.blend, warm]} />
-            <Animated.View style={[StyleSheet.absoluteFill, styles.blend, tint]} />
           </Animated.View>
         ) : null}
         {loading && <View style={styles.spin}><ActivityIndicator color={colors.accent} /></View>}
@@ -216,7 +216,6 @@ const styles = StyleSheet.create({
   preview: { marginHorizontal: 12, marginTop: 4, borderRadius: radius.md, backgroundColor: colors.sunken, overflow: 'hidden' },
   fps: { position: 'absolute', top: 40, left: 12, zIndex: 20 },
   gpu: { position: 'absolute', overflow: 'hidden' },
-  blend: { mixBlendMode: 'overlay' },
   spin: { position: 'absolute', top: 10, right: 10, backgroundColor: colors.surface, borderRadius: radius.pill, padding: 6 },
   badge: { position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(43,38,35,0.8)', borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 4 },
   badgeText: { color: '#fff', fontWeight: '800', fontSize: 13 },
