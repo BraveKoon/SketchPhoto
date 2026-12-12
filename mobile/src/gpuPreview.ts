@@ -14,8 +14,8 @@ import type { Adjustments } from './shared/adjust';
  *   + gray, screen                   → brighter, faded blacks       (backgroundColor)
  *   + mid gray, normal               → less contrast                (opacity)
  *   + gray, saturation               → less saturation              (opacity)
- *   + orange/blue, overlay           → colour temperature           (backgroundColor, opacity)
- *   + magenta/green, overlay         → tint                         (backgroundColor, opacity)
+ *   white balance = multiply by gains/max, then colour-dodge by 1-1/max, i.e. exactly x·gain per channel
+ *   (same gains as shared/adjust.js), placed right above the base photo so it comes first like the exact path
  *
  * All functions are worklets (UI thread). The exact result (shared/adjust.js) replaces this when the finger lifts.
  * Sharpen and vignette are not shown while dragging.
@@ -26,10 +26,8 @@ export interface GpuLayers {
   screenColor: string;
   flattenOpacity: number;
   desatOpacity: number;
-  warmColor: string;
-  warmOpacity: number;
-  tintColor: string;
-  tintOpacity: number;
+  wbMulColor: string;   // multiply by (r,g,b gains / max gain)
+  wbDodgeColor: string; // colour-dodge by 1-1/max gain, restoring the brightness lost above
 }
 
 const gray = (x: number) => {
@@ -50,17 +48,20 @@ export function gpuLayers(a: Adjustments): GpuLayers {
   const sat = a.saturation / 100 + 0.45 * (a.vibrance / 100);
   const dup = Math.min(1, Math.max(0, c) * 0.9 + Math.max(0, sat) * 0.7);
 
+  // Same gains as applyAdjustments: positive temperature = warmer (red up, blue down).
   const t = a.temperature / 100;
   const tn = a.tint / 100;
+  const rbTint = 1 + 0.08 * tn;
+  const rg = (1 + 0.28 * t) * rbTint, gg = 1 - 0.16 * tn, bg = (1 - 0.28 * t) * rbTint;
+  const m = Math.max(rg, gg, bg, 1);
+  const ch = (x: number) => Math.round(255 * Math.min(1, Math.max(0, x / m)));
   return {
     dupOpacity: dup,
     multiplyColor: gray(gain < 1 ? gain : 1),
     screenColor: gray(screen),
     flattenOpacity: Math.max(0, -c) * 0.5,
     desatOpacity: Math.min(1, Math.max(0, -sat)),
-    warmColor: t >= 0 ? 'rgb(255,150,40)' : 'rgb(50,120,255)',
-    warmOpacity: Math.abs(t) * 0.3,
-    tintColor: tn >= 0 ? 'rgb(255,60,200)' : 'rgb(60,200,90)',
-    tintOpacity: Math.abs(tn) * 0.2,
+    wbMulColor: `rgb(${ch(rg)},${ch(gg)},${ch(bg)})`,
+    wbDodgeColor: gray(1 - 1 / m),
   };
 }
