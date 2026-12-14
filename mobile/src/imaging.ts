@@ -11,7 +11,7 @@ export interface Pixels { data: Uint8Array; width: number; height: number }
 export const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /** Longest edge of the live preview. The exported photo is always rendered from the original. */
-export const PREVIEW_EDGE = 720;
+export const PREVIEW_EDGE = 1080;
 
 /**
  * Rotates, flips, crops and resizes the original (same order as desktop: rotate → flip → crop → resize)
