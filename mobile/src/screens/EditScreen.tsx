@@ -119,7 +119,14 @@ export function EditScreen({ photos, index, canPaste, actions }: {
         ><Text style={styles.compareText}>👁 누르면 원본</Text></Pressable>
       </View>
 
-      <ScrollView style={styles.page} stickyHeaderIndices={[1]} showsVerticalScrollIndicator={false} contentContainerStyle={styles.pageBody}>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {TABS.map((t) => (
+          <Pressable key={t.id} accessibilityRole="tab" accessibilityState={{ selected: tab === t.id }} onPress={() => setTab(t.id)} style={[styles.tab, tab === t.id && styles.tabOn]}>
+            <Text style={[styles.tabText, tab === t.id && { color: colors.accentPress }]}>{t.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <ScrollView style={styles.page} showsVerticalScrollIndicator={false} contentContainerStyle={styles.pageBody}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.film} contentContainerStyle={styles.filmBody}>
         {photos.map((p, i) => (
           <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={`${i + 1}번째 사진`} onPress={() => actions.onIndex(i)}
@@ -132,13 +139,6 @@ export function EditScreen({ photos, index, canPaste, actions }: {
         </Pressable>
       </ScrollView>
 
-      <View style={styles.tabs} accessibilityRole="tablist">
-        {TABS.map((t) => (
-          <Pressable key={t.id} accessibilityRole="tab" accessibilityState={{ selected: tab === t.id }} onPress={() => setTab(t.id)} style={[styles.tab, tab === t.id && styles.tabOn]}>
-            <Text style={[styles.tabText, tab === t.id && { color: colors.accentPress }]}>{t.label}</Text>
-          </Pressable>
-        ))}
-      </View>
 
       <View style={styles.panel}>
         {tab === 'filters' && (
@@ -228,7 +228,7 @@ const styles = StyleSheet.create({
   thumbImg: { width: '100%', height: '100%' },
   add: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
   addText: { fontSize: 24, color: colors.accentPress, fontWeight: '700' },
-  tabs: { flexDirection: 'row', paddingTop: 8, paddingHorizontal: 12, backgroundColor: colors.bg, borderBottomWidth: 1, borderBottomColor: colors.border },
+  tabs: { flexDirection: 'row', flexGrow: 0, flexShrink: 0, alignItems: 'stretch', marginTop: 8, marginHorizontal: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
   tab: { flex: 1, alignItems: 'center', paddingVertical: 11, borderBottomWidth: 3, borderBottomColor: 'transparent', marginBottom: -1 },
   tabOn: { borderBottomColor: colors.accent },
   tabText: { fontSize: 16, fontWeight: '800', color: colors.sub },
