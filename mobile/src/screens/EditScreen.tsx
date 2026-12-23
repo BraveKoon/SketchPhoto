@@ -11,7 +11,7 @@ import { PRESETS, matchingPreset } from '../shared/presets';
 import { colors, radius } from '../theme';
 import type { Photo } from '../types';
 
-type Tab = 'filters' | 'adjust' | 'crop' | 'more';
+export type Tab = 'filters' | 'adjust' | 'crop' | 'more';
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
   { id: 'filters', label: '필터' }, { id: 'adjust', label: '조정' }, { id: 'crop', label: '자르기' }, { id: 'more', label: '더보기' },
 ];
@@ -38,12 +38,13 @@ export interface EditActions {
   onIndex: (i: number) => void;
 }
 
-export function EditScreen({ photos, index, canPaste, actions }: {
+export function EditScreen({ photos, index, canPaste, actions, initialTab }: {
+  initialTab?: Tab;
   photos: Photo[]; index: number; canPaste: boolean; actions: EditActions;
 }) {
   const photo = photos[index];
   const { height: winH } = useWindowDimensions();
-  const [tab, setTab] = useState<Tab>('filters');
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'filters');
   const [group, setGroup] = useState<AdjustmentGroupId>('light');
   const [comparing, setComparing] = useState(false);
   const { uri, uriKey, baseUri, baseSize, thumbs, loading, setInteractive } = usePreview(photo);
