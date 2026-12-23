@@ -1,11 +1,12 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { File } from 'expo-file-system';
-import { pickPhotos, saveToCache, saveToPhotos, shareFile } from './src/files';
+import { pickDocumentPhotos, pickPhotos, saveToCache, saveToPhotos, shareFile } from './src/files';
 import { renderForExport, tick } from './src/imaging';
+import { loadRecents, recentToPhoto, removeRecent, saveRecents, type Recent } from './src/recents';
 import { EditScreen, type EditActions } from './src/screens/EditScreen';
 import { ExportSheet, type ExportResult } from './src/screens/ExportSheet';
 import { HomeScreen } from './src/screens/HomeScreen';
@@ -38,6 +39,7 @@ export default function App() {
   const [result, setResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [recents, setRecents] = useState<Recent[]>([]);
   const files = useRef<File[]>([]);
   const dragStart = useRef<EditState | null>(null);
 
@@ -52,6 +54,28 @@ export default function App() {
       setIndex(ps.length);            // jump to the first newly added photo
       return [...ps, ...added];
     });
+  }, []);
+
+  useEffect(() => { loadRecents().then(setRecents); }, []);
+
+  // Keep the "recently edited" list in step with the photos being edited (debounced, after the edit settles).
+  useEffect(() => {
+    if (!photos.length) return;
+    const t = setTimeout(() => { saveRecents(photos).then(setRecents); }, 800);
+    return () => clearTimeout(t);
+  }, [photos]);
+
+  const openRecent = useCallback((r: Recent) => { setPhotos([recentToPhoto(r)]); setIndex(0); }, []);
+  const forgetRecent = useCallback((id: string) => { removeRecent(id).then(setRecents); }, []);
+
+  const pickDoc = useCallback(async () => {
+    try {
+      const added = await pickDocumentPhotos();
+      if (!added.length) return;
+      setPhotos((ps) => { setIndex(ps.length); return [...ps, ...added]; });
+    } catch (e) {
+      Alert.alert('한글 문서를 열 수 없어요', e instanceof Error && e.message ? e.message : '다시 시도해 주세요.');
+    }
   }, []);
 
   const reset = () => { setPhotos([]); setIndex(0); setResult(null); setSheetOpen(false); files.current = []; };
@@ -126,7 +150,7 @@ export default function App() {
       <View style={styles.root}>
         <StatusBar style="dark" />
         {!photos.length
-          ? <HomeScreen onPick={pick} />
+          ? <HomeScreen onPick={pick} onPickDoc={pickDoc} recents={recents} onOpenRecent={openRecent} onForgetRecent={forgetRecent} />
           : <EditScreen photos={photos} index={Math.min(index, photos.length - 1)} canPaste={!!clip} actions={actions} />}
         <ExportSheet
           visible={sheetOpen} photoCount={photos.length}
