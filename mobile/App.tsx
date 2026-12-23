@@ -7,9 +7,14 @@ import type { File } from 'expo-file-system';
 import { pickDocumentPhotos, pickPhotos, saveToCache, saveToPhotos, shareFile } from './src/files';
 import { renderForExport, tick } from './src/imaging';
 import { loadRecents, recentToPhoto, removeRecent, saveRecents, type Recent } from './src/recents';
-import { EditScreen, type EditActions } from './src/screens/EditScreen';
+import { EditScreen, type EditActions, type Tab } from './src/screens/EditScreen';
 import { ExportSheet, type ExportResult } from './src/screens/ExportSheet';
+import { FilesScreen } from './src/screens/FilesScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { SearchScreen } from './src/screens/SearchScreen';
+import { ToolsScreen } from './src/screens/ToolsScreen';
+import { TabBar, type Section } from './src/components/TabBar';
+import type { Tool } from './src/tools';
 import { defaultAdjustments, normalizeAdjustments, type Adjustments } from './src/shared/adjust';
 import { batchFileNames, QUALITIES, SIZES } from './src/shared/export';
 import { defaultGeometry, normalizeGeometry } from './src/shared/geometry';
@@ -39,6 +44,8 @@ export default function App() {
   const [result, setResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [section, setSection] = useState<Section>('home');
+  const [startTab, setStartTab] = useState<Tab>('filters');
   const [recents, setRecents] = useState<Recent[]>([]);
   const files = useRef<File[]>([]);
   const dragStart = useRef<EditState | null>(null);
@@ -47,9 +54,10 @@ export default function App() {
     setPhotos((ps) => ps.map((p, i) => (i === (at ?? index) ? fn(p) : p)));
   }, [index]);
 
-  const pick = useCallback(async () => {
+  const pick = useCallback(async (tab?: Tab) => {
     const added = await pickPhotos();
     if (!added.length) return;
+    setStartTab(tab ?? 'filters');
     setPhotos((ps) => {
       setIndex(ps.length);            // jump to the first newly added photo
       return [...ps, ...added];
@@ -77,6 +85,8 @@ export default function App() {
       Alert.alert('한글 문서를 열 수 없어요', e instanceof Error && e.message ? e.message : '다시 시도해 주세요.');
     }
   }, []);
+
+  const openTool = useCallback((t: Tool) => { if (t.doc) pickDoc(); else pick(t.tab); }, [pick, pickDoc]);
 
   const reset = () => { setPhotos([]); setIndex(0); setResult(null); setSheetOpen(false); files.current = []; };
 
@@ -119,7 +129,7 @@ export default function App() {
       { text: '계속 편집', style: 'cancel' },
       { text: '나가기', style: 'destructive', onPress: reset },
     ]),
-    onAdd: pick,
+    onAdd: () => pick(),
     onIndex: setIndex,
   };
 
@@ -149,9 +159,15 @@ export default function App() {
     <SafeAreaProvider>
       <View style={styles.root}>
         <StatusBar style="dark" />
-        {!photos.length
-          ? <HomeScreen onPick={pick} onPickDoc={pickDoc} recents={recents} onOpenRecent={openRecent} onForgetRecent={forgetRecent} />
-          : <EditScreen photos={photos} index={Math.min(index, photos.length - 1)} canPaste={!!clip} actions={actions} />}
+        {!photos.length ? (
+          <>
+            {section === 'home' && <HomeScreen recents={recents} onPick={pick} onPickDoc={pickDoc} onOpenRecent={openRecent} onForgetRecent={forgetRecent} />}
+            {section === 'files' && <FilesScreen recents={recents} onPick={() => pick()} onPickDoc={pickDoc} onOpenRecent={openRecent} onForgetRecent={forgetRecent} />}
+            {section === 'search' && <SearchScreen recents={recents} onTool={openTool} onOpenRecent={openRecent} onForgetRecent={forgetRecent} />}
+            {section === 'tools' && <ToolsScreen onTool={openTool} />}
+            <TabBar value={section} onChange={setSection} />
+          </>
+        ) : <EditScreen photos={photos} index={Math.min(index, photos.length - 1)} canPaste={!!clip} actions={actions} initialTab={startTab} />}
         <ExportSheet
           visible={sheetOpen} photoCount={photos.length}
           defaultBase={photos[index]?.name ? `${photos[index].name} 보정` : ''}
